@@ -54,11 +54,11 @@ output: $(buildDir)
 
 	@# Create shared library and use version script
 	@if [ "$(OS)" = "Windows_NT" ]; then\
-		$(CC) -shared -o build/usr/lib/libshortcutsign.dll build/obj/*.o -Lbuild/lzfse/lib -Llibs/libNeoAppleArchive/build/libzbitmap/lib -Llibs/libNeoAppleArchive/build/usr/lib -lNeoAppleArchive -lzbitmap -llzfse -lz -lssl -lcrypto -lplist-2.0 $(CFLAGS) -Wl,--export-all-symbols; \
+		$(CC) -shared -o build/usr/lib/libshortcutsign.dll build/obj/*.o -Lbuild/lzfse/lib -Llibs/libNeoAppleArchive/build/libzbitmap/lib -Llibs/libNeoAppleArchive/build/usr/lib -lNeoAppleArchive -lzbitmap -llzfse -lz -llzma -lssl -lcrypto -lplist-2.0 $(CFLAGS) -Wl,--export-all-symbols; \
 	elif [ "$(OS)" = "Darwin" ]; then\
-		$(CC) -shared -o build/usr/lib/libshortcutsign.dylib build/obj/*.o -Lbuild/lzfse/lib -Llibs/libNeoAppleArchive/build/libzbitmap/lib -Llibs/libNeoAppleArchive/build/usr/lib -lNeoAppleArchive -lzbitmap -llzfse -lz -lssl -lcrypto -lplist-2.0 -L/opt/homebrew/opt/openssl@3/lib -L/opt/homebrew/opt/libplist/lib $(CFLAGS) -Wl,-install_name,@rpath/libshortcutsign.dylib -Wl,-exported_symbols_list,$(VERSION_SCRIPT);\
+		$(CC) -shared -o build/usr/lib/libshortcutsign.dylib build/obj/*.o -Lbuild/lzfse/lib -Llibs/libNeoAppleArchive/build/libzbitmap/lib -Llibs/libNeoAppleArchive/build/usr/lib -lNeoAppleArchive -lzbitmap -llzfse -lz -llzma -lssl -lcrypto -lplist-2.0 -L/opt/homebrew/opt/openssl@3/lib -L/opt/homebrew/opt/libplist/lib $(CFLAGS) -Wl,-install_name,@rpath/libshortcutsign.dylib -Wl,-exported_symbols_list,$(VERSION_SCRIPT);\
 	else\
-		$(CC) -shared -o build/usr/lib/libshortcutsign.so build/obj/*.o -Lbuild/lzfse/lib -Llibs/libNeoAppleArchive/build/libzbitmap/lib -Llibs/libNeoAppleArchive/build/usr/lib -lNeoAppleArchive -lzbitmap -llzfse -lz -lssl -lcrypto -lplist-2.0 $(CFLAGS);\
+		$(CC) -shared -o build/usr/lib/libshortcutsign.so build/obj/*.o -Lbuild/lzfse/lib -Llibs/libNeoAppleArchive/build/libzbitmap/lib -Llibs/libNeoAppleArchive/build/usr/lib -lNeoAppleArchive -lzbitmap -llzfse -lz -llzma -lssl -lcrypto -lplist-2.0 $(CFLAGS);\
 	fi
 
 $(buildDir):
