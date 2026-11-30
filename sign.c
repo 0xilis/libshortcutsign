@@ -186,6 +186,16 @@ static int hkdf_extract_and_expand_helper(const uint8_t *salt, size_t salt_len,
     return 1;
 }
 
+/*
+ * resign_shortcut_prologue
+ *
+ * This function just resigns the AEA prologue with the private key.
+ * It does not replace the existing content.
+ *
+ * TODO: Bad idea to not have a signedShortcutSize argument, in the future
+ * fix this by making a new function and deprecating this one. Keep
+ * this function for compatibility because I don't want to break API.
+ */
 int resign_shortcut_prologue(uint8_t *signedShortcut, void *privateKey, size_t privateKeyLen) {
 
     /* privateKeyLen is unused but don't break API */
@@ -199,31 +209,32 @@ int resign_shortcut_prologue(uint8_t *signedShortcut, void *privateKey, size_t p
     memset(signedShortcut + authDataSize + 0xc, 0, 128);  /* Zero out the signature field */
 
     /* parse the X9.63 ECDSA-P256 key */
-    unsigned char *priv_key_ptr = (unsigned char *)privateKey;
-    BIGNUM *pub_key_bn = BN_bin2bn(priv_key_ptr + 1, 64, NULL);
-    if (!pub_key_bn) {
+    unsigned char *privKeyPtr = (unsigned char *)privateKey;
+    BIGNUM *pubKeyBn = BN_bin2bn(privKeyPtr + 1, 64, NULL);
+    if (!pubKeyBn) {
         fprintf(stderr, "shortcut-sign: failed to parse raw public key\n");
         return -1;
     }
 
-    BIGNUM *priv_key_bn = BN_bin2bn(priv_key_ptr + 0x41, 32, NULL);
-    if (!priv_key_bn) {
+    BIGNUM *privKeyBn = BN_bin2bn(privKeyPtr + 0x41, 32, NULL);
+    if (!privKeyBn) {
         fprintf(stderr, "shortcut-sign: failed to parse raw private key\n");
+        BN_free(pubKeyBn);
         return -1;
     }
 
     EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "EC", NULL);;
-	if (ctx == NULL) {
-		fprintf(stderr, "shortcut-sign: failed to create EVP_PKEY_CTX object\n");
-        BN_free(pub_key_bn);
-        BN_free(priv_key_bn);
+    if (ctx == NULL) {
+        fprintf(stderr, "shortcut-sign: failed to create EVP_PKEY_CTX object\n");
+        BN_free(pubKeyBn);
+        BN_free(privKeyBn);
         return -1;
-	}
+    }
 
     if (!EVP_PKEY_fromdata_init(ctx)) {
         fprintf(stderr, "shortcut-sign: failed to initialize context\n");
-        BN_free(pub_key_bn);
-        BN_free(priv_key_bn);
+        BN_free(pubKeyBn);
+        BN_free(privKeyBn);
         EVP_PKEY_CTX_free(ctx);
         return -1;
     }
@@ -231,41 +242,46 @@ int resign_shortcut_prologue(uint8_t *signedShortcut, void *privateKey, size_t p
     OSSL_PARAM_BLD *paramb = OSSL_PARAM_BLD_new();
     if (!paramb) {
         fprintf(stderr, "shortcut-sign: failed to initialize parameter builder\n");
-        BN_free(pub_key_bn);
-        BN_free(priv_key_bn);
+        BN_free(pubKeyBn);
+        BN_free(privKeyBn);
+        EVP_PKEY_CTX_free(ctx);
         return -1;
     }
     /* create an EC_PKEY object for the secp256r1 curve */
     if (!OSSL_PARAM_BLD_push_utf8_string(paramb, OSSL_PKEY_PARAM_GROUP_NAME, SN_X9_62_prime256v1, 0)) {
         fprintf(stderr, "shortcut-sign: failed to push group name\n");
-        BN_free(pub_key_bn);
-        BN_free(priv_key_bn);
+        BN_free(pubKeyBn);
+        BN_free(privKeyBn);
         OSSL_PARAM_BLD_free(paramb);
+        EVP_PKEY_CTX_free(ctx);
         return -1;
     }
     /* set the private key in the EC_KEY object */
-    if (!OSSL_PARAM_BLD_push_BN(paramb, OSSL_PKEY_PARAM_PRIV_KEY, priv_key_bn)) {
+    if (!OSSL_PARAM_BLD_push_BN(paramb, OSSL_PKEY_PARAM_PRIV_KEY, privKeyBn)) {
         fprintf(stderr, "shortcut-sign: failed to push private key\n");
-        BN_free(pub_key_bn);
-        BN_free(priv_key_bn);
+        BN_free(pubKeyBn);
+        BN_free(privKeyBn);
         OSSL_PARAM_BLD_free(paramb);
+        EVP_PKEY_CTX_free(ctx);
         return -1;
     }
     /* set the public key in the EC_KEY object */
-    if (!OSSL_PARAM_BLD_push_octet_string(paramb, OSSL_PKEY_PARAM_PUB_KEY, priv_key_ptr, 64 + 1)) {
+    if (!OSSL_PARAM_BLD_push_octet_string(paramb, OSSL_PKEY_PARAM_PUB_KEY, privKeyPtr, 64 + 1)) {
         fprintf(stderr, "shortcut-sign: failed to push public key\n");
-        BN_free(pub_key_bn);
-        BN_free(priv_key_bn);
+        BN_free(pubKeyBn);
+        BN_free(privKeyBn);
         OSSL_PARAM_BLD_free(paramb);
+        EVP_PKEY_CTX_free(ctx);
         return -1;
     }
 
     OSSL_PARAM *params = OSSL_PARAM_BLD_to_param(paramb);
     if (!params) {
         fprintf(stderr, "shortcut-sign: failed to create parameters\n");
-        BN_free(pub_key_bn);
-        BN_free(priv_key_bn);
+        BN_free(pubKeyBn);
+        BN_free(privKeyBn);
         OSSL_PARAM_BLD_free(paramb);
+        EVP_PKEY_CTX_free(ctx);
         return -1;
     }
     OSSL_PARAM_BLD_free(paramb);
@@ -274,12 +290,17 @@ int resign_shortcut_prologue(uint8_t *signedShortcut, void *privateKey, size_t p
 
     if (EVP_PKEY_fromdata(ctx, &pkey, EVP_PKEY_KEYPAIR, params) <= 0) {
         fprintf(stderr, "shortcut-sign: failed to create EVP_PKEY object\n");
-        BN_free(pub_key_bn);
-        BN_free(priv_key_bn);
+        BN_free(pubKeyBn);
+        BN_free(privKeyBn);
         EVP_PKEY_free(pkey);
+        EVP_PKEY_CTX_free(ctx);
         return -1;
     }
     OSSL_PARAM_free(params);
+    EVP_PKEY_CTX_free(ctx);
+
+    BN_free(pubKeyBn);
+    BN_free(privKeyBn);
     
     /* sign the sha256 hash */
     EVP_MD_CTX *md_ctx = EVP_MD_CTX_new();
@@ -353,6 +374,19 @@ struct lss_aea_segment_header {
 #define LSS_AEA_CHECKSUM_MURMUR 1
 #define LSS_AEA_CHECKSUM_SHA256 2
 
+/*
+ * resign_shortcut_with_new_aa
+ *
+ * Resigns the signedShortcut buffer stored in signedShortcut
+ * with the contents of the AAR in archivedDir.
+ * archivedDir is free()d in this function.
+ *
+ * This is kind of a bad idea... it lacks the ability for our caller
+ * to have archivedDir be on the stack due to the auto free() and is
+ * frankly a terrible practice. However, we need to keep it as we cannot
+ * introduce breaking changes. Perhaps maybe introduce a new function
+ * in the future and just refer people to that one instead?
+ */
 int resign_shortcut_with_new_aa(uint8_t **signedShortcut, void *archivedDir, size_t archivedDirSize, size_t *newSize, void *privateKey) {
     /* TODO: This code is really hard to understand */
     /* In the future, neo_aea_sign implemented in libNeoAppleArchive, use that */
@@ -386,12 +420,14 @@ int resign_shortcut_with_new_aa(uint8_t **signedShortcut, void *archivedDir, siz
         /* Murmur hash */
         sizeOfSegmentHeader = 16;
         fprintf(stderr,"libshortcutsign: Murmur hashes currently unsupported\n");
+        free(archivedDir);
         return -1;
     } else if (checksumAlgorithm == LSS_AEA_CHECKSUM_SHA256) {
         /* SHA256 (default, most likely) */
         sizeOfSegmentHeader = 40;
     } else {
         fprintf(stderr,"libshortcutsign: bad checksumAlgorithm in AEA root header\n");
+        free(archivedDir);
         return -1;
     }
 
@@ -403,6 +439,7 @@ int resign_shortcut_with_new_aa(uint8_t **signedShortcut, void *archivedDir, siz
     _signedShortcut = realloc(_signedShortcut, signedShortcutMallocSize);
     if (!_signedShortcut) {
         fprintf(stderr,"libshortcutsign: could not realloc signedShortcut\n");
+        free(archivedDir);
         return -1;
     }
     /* Adjust pointer for realloc */
@@ -433,6 +470,7 @@ int resign_shortcut_with_new_aa(uint8_t **signedShortcut, void *archivedDir, siz
     uint8_t derivedKey[32];
     if (!hkdf_extract_and_expand_helper(salt, 32, keyDerivationKey, 32, context, sizeof(context), derivedKey, 32)) {
         fprintf(stderr, "HKDF derivation failed\n");
+        free(archivedDir);
         return -1;
     }
 
@@ -444,16 +482,29 @@ int resign_shortcut_with_new_aa(uint8_t **signedShortcut, void *archivedDir, siz
 
     uint8_t *hmac;
 
-    int nSegments = 0;
+    uint32_t nSegments = 0;
     size_t resignedShortcutSize = authDataSize + 0x13c + clusterSegmentHeadersSize + clusterHmacsSize;
     size_t sizeLeft = archivedDirSize;
     size_t maxSegmentSize = (size_t) *(uint32_t *)(_signedShortcut + authDataSize + 0xec + 16);
+    if (maxSegmentSize == 0) {
+        /* We disallow maxSegmentSize==0 as it would cause infinite loop */
+        fprintf(stderr,"libshortcutsign: shortcut with 0 segment size, aborting...\n");
+        free(aea_ck);
+        free(archivedDir);
+        return -1;
+    }
     uint8_t *segmentData = _signedShortcut + resignedShortcutSize;
     size_t mallocSizeLeft = archivedDirSize;
     uint8_t *originalFileSegment = archivedDir;
-    struct lss_aea_segment_header *segmentHeader = (void *)(_signedShortcut + authDataSize + 0x13c);
+    uint8_t *segmentHeader = _signedShortcut + authDataSize + 0x13c;
     uint8_t *segmentHMAC = _signedShortcut + authDataSize + 0x13c + clusterSegmentHeadersSize + 32;
     while (sizeLeft) {
+        if (nSegments >= segmentsPerCluster) {
+            fprintf(stderr, "libshortcutsign: archive requires more segments than available\n");
+            free(aea_ck);
+            free(archivedDir);
+            return -1;
+        }
         size_t segmentSize = maxSegmentSize;
         if (segmentSize > sizeLeft) {
             segmentSize = sizeLeft;
@@ -468,6 +519,7 @@ int resign_shortcut_with_new_aa(uint8_t **signedShortcut, void *archivedDir, siz
         if (mallocSizeLeft < sizeLeft) {
             fprintf(stderr,"libshortcutsign: mallocSizeLeft is under sizeLeft\n");
             free(aea_ck);
+            free(archivedDir);
             return -1;
         }
         size_t compressedSize = lzfse_encode_buffer(segmentData, segmentSize, originalFileSegment, segmentSize, 0);
@@ -476,8 +528,10 @@ int resign_shortcut_with_new_aa(uint8_t **signedShortcut, void *archivedDir, siz
             compressedSize = segmentSize;
             memcpy(segmentData, originalFileSegment, segmentSize);
         }
-        segmentHeader->originalSize = segmentSize;
-        segmentHeader->compressedSize = compressedSize;
+        struct lss_aea_segment_header *currentHeader = (struct lss_aea_segment_header *)segmentHeader;
+
+        currentHeader->originalSize = segmentSize;
+        currentHeader->compressedSize = compressedSize;
 
         if (checksumAlgorithm == LSS_AEA_CHECKSUM_SHA256) {
             /* SHA-256 checksumAlgorithm */
@@ -486,7 +540,7 @@ int resign_shortcut_with_new_aa(uint8_t **signedShortcut, void *archivedDir, siz
             if (!EVP_Digest(
                 originalFileSegment,
                 segmentSize,
-                segmentHeader->hash,
+                currentHeader->hash,
                 &checksumLength,
                 EVP_sha256(),
                 NULL
@@ -494,6 +548,7 @@ int resign_shortcut_with_new_aa(uint8_t **signedShortcut, void *archivedDir, siz
 
                 fprintf(stderr, "libshortcutsign: failed to calculate segment checksum\n");
                 free(aea_ck);
+                free(archivedDir);
                 return -1;
             }
         }
@@ -502,9 +557,21 @@ int resign_shortcut_with_new_aa(uint8_t **signedShortcut, void *archivedDir, siz
         memcpy(aea_sk_ctx, "AEA_SK", 6);
         *(int *)&aea_sk_ctx[6] = nSegments;
         uint8_t *aea_sk = do_hkdf(aea_sk_ctx, 10, aea_ck);
+        if (!aea_sk) {
+            fprintf(stderr, "libshortcutsign: AEA_SK derivation failed\n");
+            free(aea_ck);
+            free(archivedDir);
+            return -1;
+        }
         
         /* HMAC derivation for AEA_SK */
         hmac = hmac_derive(aea_sk, segmentData, compressedSize, 0, 0);
+        if (!hmac) {
+            fprintf(stderr, "libshortcutsign: segment HMAC failed\n");
+            free(aea_ck);
+            free(archivedDir);
+            return -1;
+        }
 
         /* Replace old hmac in binary data */
         memcpy(segmentHMAC, hmac, 32);
@@ -541,7 +608,15 @@ int resign_shortcut_with_new_aa(uint8_t **signedShortcut, void *archivedDir, siz
 
     /* Re-hmac for AEA_RHEK */
     uint8_t *aea_rhek = do_hkdf("AEA_RHEK", 8, derivedKey);
+    if (authDataSize + 32 < authDataSize) {
+        fprintf(stderr,"libshortcutsign: authDataSize+32 overflowed\n");
+        return -1;
+    }
     uint8_t *chekPlusAuthData = malloc(authDataSize + 32);
+    if (!chekPlusAuthData) {
+        fprintf(stderr,"libshortcutsign: malloc(authDataSize + 32)\n");
+        return -1;
+    }
     memcpy(chekPlusAuthData, _signedShortcut + authDataSize + 0x11c, 32);
     memcpy(chekPlusAuthData + 32, _signedShortcut + 0xc, authDataSize);
     hmac = hmac_derive(aea_rhek, _signedShortcut + authDataSize + 0xec, 0x30, chekPlusAuthData, authDataSize + 0x20);
@@ -647,6 +722,10 @@ uint8_t *sign_shortcut_aar_with_private_key_and_auth_data(void *aar, size_t aarS
     }
     size_t signedShortcutSize = (size_t)_signedShortcutSize;
     uint8_t *signedShortcut = malloc(signedShortcutSize);
+    if (!signedShortcut) {
+        fprintf(stderr, "libshortcutsign: allocation failed\n");
+        return NULL;
+    }
     /* Copy the root header from embedded aea */
     memcpy(signedShortcut, embeddedSignedData, 8);
     /* Copy the authDataSize to header */
@@ -730,4 +809,12 @@ uint8_t *sign_shortcut_with_private_key_and_auth_data(void *plist, size_t plistS
         return 0;
     }
     return sign_shortcut_aar_with_private_key_and_auth_data(aar, aarSize, privateKey, authData, authDataSize, outSize);
+}
+
+/* Intended to become public API in 1.1.0 */
+const char *libshortcutsign_version(size_t *versionStringSize) {
+    if (versionStringSize) { /* to prevent callers from needing to call strlen() */
+        *versionStringSize = sizeof("1.0.1");
+    }
+    return "1.0.1";
 }
