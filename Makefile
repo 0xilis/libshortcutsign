@@ -1,11 +1,16 @@
 buildDir = build/obj
-CC = clang
 OS := $(shell if [ -n "$$OS" ]; then echo "$$OS"; else uname; fi)
 CFLAGS += -Wall -Wpedantic -Wextra -fPIC -Ilibs/libNeoAppleArchive/libNeoAppleArchive -Ibuild/lzfse/include/
 ifeq ($(OS),Windows_NT) 
 CFLAGS += -I/ucrt64/include
 else
 CFLAGS += -I/opt/homebrew/opt/openssl@3/include -I/opt/homebrew/opt/libplist/include
+endif
+
+ifeq ($(OS),Darwin) 
+  CC ?= clang
+else
+  CC ?= gcc
 endif
 
 # Paths for lzfse
