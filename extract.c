@@ -262,10 +262,10 @@ int extract_signed_shortcut(const char *signedShortcutPath, const char *destPath
     }
     fclose(fp);
     /* Extract aar from aea using libNeoAppleArchive */
-    NeoAEAArchive aea = neo_aea_with_encoded_data_nocopy(aeaShortcutArchive, binarySize);
+    NeoAEAArchive aea = neo_aea_with_encoded_data(aeaShortcutArchive, binarySize);
+    free(aeaShortcutArchive);
     if (!aea) {
         fprintf(stderr, "libshortcutsign: failed to allocate AEA\n");
-        free(aeaShortcutArchive);
         return -1;
     }
     size_t aarSize;
@@ -319,7 +319,7 @@ uint8_t *extract_signed_shortcut_buffer(uint8_t *signedShortcut, size_t signedSh
 
 uint8_t *extract_signed_shortcut_buffer_aar(uint8_t *signedShortcut, size_t signedShortcutSize, size_t *aarSize) {
     /* Extract aar from aea using libNeoAppleArchive */
-    NeoAEAArchive aea = neo_aea_with_encoded_data_nocopy(signedShortcut, signedShortcutSize);
+    NeoAEAArchive aea = neo_aea_with_encoded_data(signedShortcut, signedShortcutSize);
     if (!aea) {
         fprintf(stderr, "libshortcutsign: failed to allocate AEA\n");
         return 0;

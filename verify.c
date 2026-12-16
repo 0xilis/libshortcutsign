@@ -852,7 +852,7 @@ int verify_signed_shortcut_buffer(uint8_t *buffer, size_t bufferSize) {
         goto cleanup_vssb;
     }
 
-    aea = neo_aea_with_encoded_data_nocopy(buffer, bufferSize);
+    aea = neo_aea_with_encoded_data(buffer, bufferSize);
     if (!aea) {
         fprintf(stderr,"libshortcutsign: verification failed to form aea\n");
         goto cleanup_vssb;
